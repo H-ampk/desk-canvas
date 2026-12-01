@@ -1,0 +1,13 @@
+{
+  "name": "electron-transparent-window-probe",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Disposable probe for a frameless, transparent, always-on-top Electron window on Windows. Not product code.",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}

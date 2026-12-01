@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'"
+    />
+    <title>DeskCanvas transparent window probe</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="stage">
+      <main class="card">
+        <p class="label">不透明領域</p>
+        <h1>DeskCanvas probe</h1>
+        <p>このカードの背景は不透明です。カードの外の空白は完全に透明です。</p>
+        <button id="quit" type="button">終了</button>
+        <p class="hint">Esc または Ctrl+Q でも終了します。</p>
+      </main>
+      <section class="veil">
+        <p class="label">半透明領域</p>
+        <p>この帯の背後に不透明な要素はありません。デスクトップがにじめば OS のアルファ合成です。</p>
+      </section>
+    </div>
+    <script src="./renderer.js"></script>
+  </body>
+</html>
