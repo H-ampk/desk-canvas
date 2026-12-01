@@ -153,3 +153,114 @@ Windows 11 24H2 以降では、デスクトップの構成が変わり、従来�
 - 壁紙モードを将来の版で再度検討する価値があるか。
 
 シーンの座標単位と、素材ディレクトリ方式も、設計 Issue の完了までは初期案のままである。初期案を実装してよいのは、その Issue が初期案の採用を完了条件として認めたあとである。
+
+## Issue #2: フレームなし透過ウィンドウ
+
+検証コードは `experiments/electron-transparent-window/` に置いた。製品の `apps/desktop` ではない。破棄してよい。
+
+### 検証目的
+
+Windows 上で、Electron がフレームなし・背景透過・最前面のウィンドウを出せるかを見る。v0.1.0 のホストを Electron に確定するためではなく、候補から外す理由が実機で出るかを調べる。
+
+### 公式仕様と、実機が必要な挙動
+
+2026-12-01 に参照した公式文書の範囲で、仕様として書かれているものは次である。
+
+- `frame: false` で OS のタイトルバーとウィンドウ制御を外す。[Custom Window Styles](https://www.electronjs.org/docs/latest/tutorial/custom-window-styles)
+- `transparent: true` でウィンドウを透明にする。Windows ではフレームなしでないと機能しない。[BaseWindowConstructorOptions](https://www.electronjs.org/docs/latest/api/structures/base-window-options)
+- `alwaysOnTop: true` で他ウィンドウより前に保つ。`setAlwaysOnTop` の既定レベル `floating` から `status` までは、Windows ではタスクバーより下である。タスクバーより上は `pop-up-menu` 以上が必要で、今回の検証はそのレベルを使わない。[BrowserWindow](https://www.electronjs.org/docs/latest/api/browser-window)
+- 透過ウィンドウの制限として、透明領域をクリックで貫通できない、`resizable: true` にすると一部の環境で透過が壊れる、DevTools を開くと透過しない、が書かれている。Windows ではシステムメニューやタイトルバーのダブルクリックでは最大化できない。[Custom Window Styles](https://www.electronjs.org/docs/latest/tutorial/custom-window-styles)
+- Electron 35 のリリースノートは、`systemPreferences.isAeroGlassEnabled()` を代替なしで非推奨にした。Electron 23 以降は常に `true` で、対応 OS は Windows 10 以降であり、DWM 合成は無効化できない、と説明している。[Electron 35.0.0](https://www.electronjs.org/blog/electron-35-0)、[Microsoft Learn: DWM composition](https://learn.microsoft.com/en-us/windows/win32/dwm/composition-ovw#disabling-dwm-composition-windows7-and-earlier)
+- セキュリティの推奨は、リモート内容で Node 統合を有効にしない、context isolation、process sandbox、である。sandbox の既定有効化は Electron 20 以降と書かれている。[Security](https://www.electronjs.org/docs/latest/tutorial/security)、[Sandbox](https://www.electronjs.org/docs/latest/tutorial/sandbox)
+- `app.quit()` は全ウィンドウを閉じ、`before-quit` と `will-quit` のあとプロセスを終了する。[app](https://www.electronjs.org/docs/latest/api/app)
+
+公式文書は、今回の設定の組み合わせで背後のデスクトップが画素として見えることまでは保証していない。透過の見た目、最前面が通常操作を妨げるか、終了操作の手触りは実機確認が必要である。
+
+Electron 本体の PR [#51175](https://github.com/electron/electron/pull/51175) は、Windows で `WS_THICKFRAME` がレイヤードウィンドウの透過を壊す、と変更理由に書いている。検証コードは `thickFrame: false` かつ `resizable: false` にして、このスタイルを足す操作を起動時に行わない。これが透過の必須条件かどうかは、目視確認が終わるまで確定しない。
+
+GPU アクセラレーションを切る指示は、参照した Windows 向けの透過の説明にはない。検証プロセスは `disableHardwareAcceleration` を呼んでいない。
+
+### 使用した設定
+
+`BrowserWindow` は幅 640、高さ 420、`show: false` のあと `ready-to-show` で表示する。`frame: false`、`transparent: true`、`alwaysOnTop: true`、`resizable: false`、`thickFrame: false`、`hasShadow: false`、`roundedCorners: false`、`backgroundColor: '#00000000'`。
+
+`webPreferences` は `nodeIntegration: false`、`contextIsolation: true`、`sandbox: true`、`webSecurity: true`。ページは `loadFile` のローカル HTML だけである。終了は、ボタン（preload の `contextBridge` から `quit` チャンネル）、フォーカス中の `Esc` と `Ctrl+Q`、ウィンドウを閉じたときの `window-all-closed` から `app.quit()` へつなぐ。
+
+### 再現手順
+
+```powershell
+cd experiments/electron-transparent-window
+npm ci
+npm start
+```
+
+終了はウィンドウ内の「終了」、フォーカス中の `Esc` または `Ctrl+Q`、あるいは `Alt+F4`。詳細は同じディレクトリの README に書いた。
+
+### 検証環境
+
+記録日は 2026-12-01。
+
+| 項目 | 値 |
+| --- | --- |
+| レジストリの ProductName | Windows 10 Home |
+| DisplayVersion | 25H2 |
+| ビルド | 26200.9974（`CurrentBuild` 26200、`UBR` 9974） |
+| Electron | 45.5.0 |
+| 同梱 Chrome | 156.0.8078.109 |
+| 同梱 Node.js | 24.22.3（`npm start` が報告） |
+| 開発マシンの Node.js | v24.12.0（Electron 起動前の `node -v`） |
+| アーキテクチャ | win32 x64 |
+| プライマリディスプレイ | bounds 1536×864、workArea 高さ 816、`scaleFactor` 1.25、回転 0 |
+| GPU | `gpu_compositing: enabled`、`webgl: enabled`。ハードウェアアクセラレーションは無効化していない |
+
+レジストリの ProductName は `Windows 10 Home` のままである。ビルド 26200 と DisplayVersion 25H2 は、公開情報では Windows 11 25H2 の番号である。表示名とビルド番号が一致しない点は、この環境の記録として残す。
+
+ディスプレイの bounds は Electron の DIP 値である。1536 × 1.25 = 1920 なので、物理幅は 1920 ピクセルと整合する。目視での解像度確認はしていない。
+
+### 検証結果
+
+`DESKCANVAS_PROBE_QUIT=1` で起動し、約 1.5 秒後に `app.quit()` する経路を 1 回実行した。プロセスは終了コード 0 で戻った。標準出力の JSON では `alwaysOnTop` が `true`、ウィンドウ bounds が `{"x":448,"y":198,"width":640,"height":421}`、`visible: true` だった。指定高さ 420 に対し取得値は 421 である。理由は追っていない。
+
+この実行は API が設定を受け取り、プロセスが終了したことまでを示す。画素が透過していること、タイトルバーが無いこと、他アプリより前に見えたこと、マウス操作を妨げなかったことは示さない。
+
+| 項目 | 結果 |
+| --- | --- |
+| プロセス起動 | 実施。Electron 45.5.0 が起動し、上記 JSON を出した |
+| タイマー経由の `app.quit()` | 実施。終了コード 0 |
+| フレームが画面上に無いか | 未確認 |
+| 背後のデスクトップが見えるか | 未確認 |
+| 最前面に見えるか | 未確認。API の `isAlwaysOnTop()` は `true` |
+| 不透明カードと半透明帯の描画 | 未確認 |
+| 通常操作を妨げるか | 未確認 |
+| 「終了」ボタン、`Esc`、`Ctrl+Q`、`Alt+F4` | 未確認 |
+| 終了後のプロセス残留をタスクマネージャーで見る | 未確認 |
+
+### 確認された制約
+
+目視で新しい制約は確認していない。文書上、この検証の範囲でホスト候補に影響するのは次である。
+
+- Windows の透過はフレームなしが条件である。
+- 公式制限として、透明部分はクリックが貫通しない。クリック透過は Issue #3 の対象であり、この検証では実装していない。
+- 透過ウィンドウはリサイズ不可として扱うのが、公式の制限に沿う。
+- DevTools を開くと透過しない、と公式にある。検証中に DevTools を開くと結果が無効になる。
+- 既定の最前面レベルはタスクバーより下である。今回の要件「通常アプリより前」には足りる可能性があるが、タスクバーより前に出す要求には足りない。
+
+### 未確認事項
+
+上表の目視項目はすべて未確認である。採否は確定しない。
+
+### ホスト候補としての判断
+
+暫定判断: Electron はデスクトップ実行環境の候補のまま残す。不採用にはしない。採用の確定もしない。プロセスは起動し、公式 API は透過と最前面のフラグを受け付けた。背後が見えるかと、最前面が通常操作を妨げるかは、メンテナーの目視が終わるまで未確定のままである。
+
+### 参考資料
+
+- https://www.electronjs.org/docs/latest/tutorial/custom-window-styles
+- https://www.electronjs.org/docs/latest/api/structures/base-window-options
+- https://www.electronjs.org/docs/latest/api/browser-window
+- https://www.electronjs.org/docs/latest/api/app
+- https://www.electronjs.org/docs/latest/tutorial/security
+- https://www.electronjs.org/docs/latest/tutorial/sandbox
+- https://www.electronjs.org/blog/electron-35-0
+- https://learn.microsoft.com/en-us/windows/win32/dwm/composition-ovw
+- https://github.com/electron/electron/pull/51175
